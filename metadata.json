@@ -1,0 +1,6 @@
+{
+  "name": "RESTORE IT!",
+  "description": "Çevrimiçi çok oyunculu, gerçekçi 3D havuz temizleme ve restorasyon simülasyonu.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

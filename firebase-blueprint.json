@@ -1,0 +1,195 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Room",
+      "description": "Online cooperative cleaning room persisted in Firestore for serverless Vercel multiplayer.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9_-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 48
+        },
+        "mapId": {
+          "type": "string",
+          "enum": ["backyard", "hotel", "olympic", "car", "camper", "house_facade"]
+        },
+        "weather": {
+          "type": "string",
+          "enum": ["sunny", "cloudy", "rainy", "storm"]
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "playerCount": {
+          "type": "number"
+        },
+        "progressPct": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "completed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["roomId", "name", "mapId", "weather", "hostUid", "hostName", "isPublic", "playerCount", "progressPct", "status", "createdAt", "updatedAt"]
+    },
+    "RoomPlayer": {
+      "title": "RoomPlayer",
+      "description": "Live player presence and position inside a room.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        },
+        "yaw": {
+          "type": "number"
+        },
+        "tool": {
+          "type": "string",
+          "enum": ["skimmer", "brush", "sponge", "vacuum", "pressure", "foam", "chemical", "robot"]
+        },
+        "cleanedCount": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "color", "x", "y", "z", "yaw", "tool", "cleanedCount", "updatedAt"]
+    },
+    "RoomEvent": {
+      "title": "RoomEvent",
+      "description": "Compact synchronized cleaning or debris event inside a room.",
+      "type": "object",
+      "properties": {
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["debris", "lost", "clean_patch", "weather"]
+        },
+        "targetId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "wx": {
+          "type": "number"
+        },
+        "wz": {
+          "type": "number"
+        },
+        "val": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["actorUid", "kind", "targetId", "createdAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public player leaderboard record keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "playerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 42
+        },
+        "score": {
+          "type": "number"
+        },
+        "completedContracts": {
+          "type": "number"
+        },
+        "prestige": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "playerName", "companyName", "score", "completedContracts", "prestige", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Shared multiplayer room metadata and progress."
+    },
+    "/rooms/{roomId}/players/{playerId}": {
+      "schema": { "$ref": "#/entities/RoomPlayer" },
+      "description": "Authenticated players currently in the room."
+    },
+    "/rooms/{roomId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/RoomEvent" },
+      "description": "Recent incremental cleanup events broadcast to room members."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Global player ranking document owned by the signed-in user."
+    }
+  }
+}

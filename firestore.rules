@@ -1,0 +1,204 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net — default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(id) {
+      return id is string && id.size() >= 2 && id.size() <= 24 && id.matches('^[A-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidMapId(m) {
+      return m in ['backyard', 'hotel', 'olympic', 'car', 'camper', 'house_facade'];
+    }
+
+    function isValidWeather(w) {
+      return w in ['sunny', 'cloudy', 'rainy', 'storm'];
+    }
+
+    function isValidTool(t) {
+      return t in ['skimmer', 'brush', 'sponge', 'vacuum', 'pressure', 'foam', 'chemical', 'robot'];
+    }
+
+    function isValidRoomData(data) {
+      return data.keys().hasAll([
+        'roomId', 'name', 'mapId', 'weather', 'hostUid', 'hostName',
+        'isPublic', 'playerCount', 'progressPct', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'roomId', 'name', 'mapId', 'weather', 'hostUid', 'hostName',
+        'isPublic', 'playerCount', 'progressPct', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidRoomCode(data.roomId) &&
+      data.name is string && data.name.size() >= 2 && data.name.size() <= 48 &&
+      isValidMapId(data.mapId) &&
+      isValidWeather(data.weather) &&
+      data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+      data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 36 &&
+      data.isPublic is bool &&
+      data.playerCount is number && data.playerCount >= 0 && data.playerCount <= 32 &&
+      data.progressPct is number && data.progressPct >= 0 && data.progressPct <= 100 &&
+      data.status in ['open', 'completed'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerData(data) {
+      return data.keys().hasAll([
+        'uid', 'name', 'color', 'x', 'y', 'z', 'yaw', 'tool', 'cleanedCount', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'name', 'color', 'x', 'y', 'z', 'yaw', 'tool', 'cleanedCount', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 36 &&
+      data.color is string && data.color.size() == 7 && data.color.matches('^#[0-9a-fA-F]{6}$') &&
+      data.x is number && data.x >= -100 && data.x <= 100 &&
+      data.y is number && data.y >= -20 && data.y <= 30 &&
+      data.z is number && data.z >= -100 && data.z <= 100 &&
+      data.yaw is number && data.yaw >= -100 && data.yaw <= 100 &&
+      isValidTool(data.tool) &&
+      data.cleanedCount is number && data.cleanedCount >= 0 && data.cleanedCount <= 100000 &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidEventData(data) {
+      return data.keys().hasAll(['actorUid', 'kind', 'targetId', 'createdAt']) &&
+      data.keys().hasOnly(['actorUid', 'kind', 'targetId', 'wx', 'wz', 'val', 'createdAt']) &&
+      isValidId(data.actorUid) &&
+      data.kind in ['debris', 'lost', 'clean_patch', 'weather'] &&
+      data.targetId is string && data.targetId.size() <= 64 &&
+      (!('wx' in data) || (data.wx is number && data.wx >= -100 && data.wx <= 100)) &&
+      (!('wz' in data) || (data.wz is number && data.wz >= -100 && data.wz <= 100)) &&
+      (!('val' in data) || (data.val is number && data.val >= -1 && data.val <= 100)) &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidLeaderboardData(data) {
+      return data.keys().hasAll([
+        'uid', 'playerName', 'companyName', 'score', 'completedContracts', 'prestige', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'playerName', 'companyName', 'score', 'completedContracts', 'prestige', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 36 &&
+      data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 42 &&
+      data.score is number && data.score >= 0 && data.score <= 50000000 &&
+      data.completedContracts is number && data.completedContracts >= 0 && data.completedContracts <= 50000 &&
+      data.prestige is number && data.prestige >= 0 && data.prestige <= 1000 &&
+      data.updatedAt is timestamp;
+    }
+
+    // Public/cooperative game rooms
+    match /rooms/{roomId} {
+      allow get: if isSignedIn() && isValidRoomCode(roomId);
+      allow list: if isSignedIn() && resource.data.isPublic == true;
+
+      allow create: if isSignedIn() &&
+        isValidRoomCode(roomId) &&
+        isValidRoomData(incoming()) &&
+        incoming().roomId == roomId &&
+        incoming().hostUid == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() &&
+        isValidRoomCode(roomId) &&
+        isValidRoomData(incoming()) &&
+        existing().status == 'open' &&
+        incoming().hostUid == existing().hostUid &&
+        incoming().roomId == existing().roomId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (incoming().diff(existing()).affectedKeys().hasOnly(['progressPct', 'playerCount', 'weather', 'updatedAt'])) ||
+          (existing().hostUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progressPct', 'playerCount', 'weather', 'name', 'isPublic', 'updatedAt']))
+        );
+
+      allow delete: if isSignedIn() && isValidRoomCode(roomId) && existing().hostUid == request.auth.uid;
+
+      // Room players presence subcollection
+      match /players/{playerId} {
+        allow get: if isSignedIn() && isValidRoomCode(roomId) && isValidId(playerId) &&
+          exists(/databases/$(database)/documents/rooms/$(roomId));
+        allow list: if isSignedIn() &&
+          exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+          resource.data.uid is string;
+
+        allow create, update: if isSignedIn() &&
+          isValidRoomCode(roomId) &&
+          isValidId(playerId) &&
+          playerId == request.auth.uid &&
+          isValidPlayerData(incoming()) &&
+          incoming().uid == request.auth.uid &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/rooms/$(roomId));
+
+        allow delete: if isSignedIn() && isValidRoomCode(roomId) && isValidId(playerId) &&
+          (playerId == request.auth.uid || get(/databases/$(database)/documents/rooms/$(roomId)).data.hostUid == request.auth.uid);
+      }
+
+      // Room cleanup event stream (append-only)
+      match /events/{eventId} {
+        allow get: if isSignedIn() && isValidRoomCode(roomId) && isValidId(eventId) &&
+          exists(/databases/$(database)/documents/rooms/$(roomId));
+        allow list: if isSignedIn() &&
+          exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+          resource.data.actorUid is string;
+
+        allow create: if isSignedIn() &&
+          isValidRoomCode(roomId) &&
+          isValidId(eventId) &&
+          isValidEventData(incoming()) &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/rooms/$(roomId));
+
+        allow update, delete: if false;
+      }
+    }
+
+    // Global leaderboard (public read to authenticated players, owner write)
+    match /leaderboard/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && resource.data.score >= 0;
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        userId == request.auth.uid &&
+        isValidLeaderboardData(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        userId == request.auth.uid &&
+        isValidLeaderboardData(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['playerName', 'companyName', 'score', 'completedContracts', 'prestige', 'updatedAt']);
+
+      allow delete: if false;
+    }
+  }
+}
