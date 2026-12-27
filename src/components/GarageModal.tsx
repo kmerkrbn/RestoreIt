@@ -45,6 +45,7 @@ import {
   TOOLS,
   WEATHER_LABELS,
 } from '../game/catalog';
+import { isFirebaseConfigured } from '../game/firebase';
 import { fetchActiveRooms, fetchLeaderboard } from '../game/network';
 import {
   fetchFirestoreLeaderboard,
@@ -1247,13 +1248,15 @@ export function GarageModal({
                   <div className="text-xs text-slate-400">
                     {authUser
                       ? 'Firebase bulut senkronizasyonu aktif — arkadaşlarınla aynı odada temizlik yapabilirsin.'
-                      : 'Oda oluşturmak ve gerçek oyuncularla çevrimiçi oynamak için Google hesabınla giriş yap.'}
+                      : isFirebaseConfigured
+                        ? 'Oda oluşturmak ve gerçek oyuncularla çevrimiçi oynamak için Google hesabınla giriş yap.'
+                        : 'Çevrimiçi özellikler için Firebase ayarları eksik. Vercel ortam değişkenlerini tamamla.'}
                   </div>
                 </div>
                 {authUser ? (
                   <button
                     type="button"
-                    disabled={onlineBusy}
+                    disabled={onlineBusy || !isFirebaseConfigured}
                     onClick={async () => {
                       setOnlineBusy(true);
                       try {
@@ -1285,7 +1288,7 @@ export function GarageModal({
                     className="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                   >
                     <LogIn className="w-3.5 h-3.5" />
-                    Google ile Giriş Yap
+                    {isFirebaseConfigured ? 'Google ile Giriş Yap' : 'Firebase Ayarı Gerekli'}
                   </button>
                 )}
               </div>

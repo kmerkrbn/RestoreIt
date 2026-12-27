@@ -27,6 +27,21 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isRoomMember(roomId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/rooms/$(roomId)/players/$(request.auth.uid));
+    }
+
+    function isRoomHost(roomId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+        get(/databases/$(database)/documents/rooms/$(roomId)).data.hostUid == request.auth.uid;
+    }
+
+    function canAccessRoom(roomId) {
+      return isRoomMember(roomId) || isRoomHost(roomId);
+    }
+
     function isValidMapId(m) {
       return m in ['backyard', 'hotel', 'olympic', 'car', 'camper', 'house_facade'];
     }
@@ -131,40 +146,44 @@ service cloud.firestore {
         incoming().roomId == existing().roomId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
-          (incoming().diff(existing()).affectedKeys().hasOnly(['progressPct', 'playerCount', 'weather', 'updatedAt'])) ||
-          (existing().hostUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progressPct', 'playerCount', 'weather', 'name', 'isPublic', 'updatedAt']))
+          (canAccessRoom(roomId) && incoming().diff(existing()).affectedKeys().hasOnly(['progressPct', 'playerCount', 'weather', 'updatedAt'])) ||
+          (isRoomHost(roomId) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progressPct', 'playerCount', 'weather', 'name', 'isPublic', 'updatedAt']))
         );
 
       allow delete: if isSignedIn() && isValidRoomCode(roomId) && existing().hostUid == request.auth.uid;
 
       // Room players presence subcollection
       match /players/{playerId} {
-        allow get: if isSignedIn() && isValidRoomCode(roomId) && isValidId(playerId) &&
-          exists(/databases/$(database)/documents/rooms/$(roomId));
-        allow list: if isSignedIn() &&
-          exists(/databases/$(database)/documents/rooms/$(roomId)) &&
-          resource.data.uid is string;
+        allow get, list: if isValidRoomCode(roomId) && canAccessRoom(roomId);
 
-        allow create, update: if isSignedIn() &&
+        allow create: if isSignedIn() &&
           isValidRoomCode(roomId) &&
           isValidId(playerId) &&
           playerId == request.auth.uid &&
           isValidPlayerData(incoming()) &&
           incoming().uid == request.auth.uid &&
           incoming().updatedAt == request.time &&
-          exists(/databases/$(database)/documents/rooms/$(roomId));
+          exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'open' &&
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.playerCount < 32;
+
+        allow update: if isSignedIn() &&
+          isValidRoomCode(roomId) &&
+          isValidId(playerId) &&
+          playerId == request.auth.uid &&
+          isRoomMember(roomId) &&
+          isValidPlayerData(incoming()) &&
+          incoming().uid == request.auth.uid &&
+          incoming().updatedAt == request.time &&
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'open';
 
         allow delete: if isSignedIn() && isValidRoomCode(roomId) && isValidId(playerId) &&
-          (playerId == request.auth.uid || get(/databases/$(database)/documents/rooms/$(roomId)).data.hostUid == request.auth.uid);
+          (playerId == request.auth.uid || isRoomHost(roomId));
       }
 
       // Room cleanup event stream (append-only)
       match /events/{eventId} {
-        allow get: if isSignedIn() && isValidRoomCode(roomId) && isValidId(eventId) &&
-          exists(/databases/$(database)/documents/rooms/$(roomId));
-        allow list: if isSignedIn() &&
-          exists(/databases/$(database)/documents/rooms/$(roomId)) &&
-          resource.data.actorUid is string;
+        allow get, list: if isSignedIn() && isValidRoomCode(roomId) && isValidId(eventId) && canAccessRoom(roomId);
 
         allow create: if isSignedIn() &&
           isValidRoomCode(roomId) &&
@@ -172,7 +191,8 @@ service cloud.firestore {
           isValidEventData(incoming()) &&
           incoming().actorUid == request.auth.uid &&
           incoming().createdAt == request.time &&
-          exists(/databases/$(database)/documents/rooms/$(roomId));
+          canAccessRoom(roomId) &&
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'open';
 
         allow update, delete: if false;
       }

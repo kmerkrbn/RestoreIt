@@ -1,20 +1,24 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# RestoreIt!
 
-# Run and deploy your AI Studio app
+## Local development
 
-This contains everything you need to run your app locally.
+1. Install dependencies with `pnpm install`.
+2. Copy `.env.example` to `.env.local` and fill in the Firebase web app values for online play.
+3. Start the app with `pnpm dev`.
+4. Build the production app with `pnpm build`.
 
-View your app in AI Studio: https://ai.studio/apps/e9533d9c-fc03-41bc-a393-37f2c40faec3
+## Vercel and Firebase
 
-## Run Locally
+Add these variables to the Vercel project for Production and Preview:
 
-**Prerequisites:**  Node.js
+- `VITE_FIREBASE_API_KEY`
+- `VITE_FIREBASE_AUTH_DOMAIN`
+- `VITE_FIREBASE_PROJECT_ID`
+- `VITE_FIREBASE_STORAGE_BUCKET`
+- `VITE_FIREBASE_MESSAGING_SENDER_ID`
+- `VITE_FIREBASE_APP_ID`
+- `VITE_FIRESTORE_DATABASE_ID` (optional; leave unset for the default database)
 
+Copy values from Firebase Console → Project settings → Your apps → Web app. Enable Google sign-in in Firebase Authentication and add the Vercel domain to Authorized domains. Create the Firestore database and publish `firestore.rules`.
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+After setting the variables, redeploy so Vite embeds the Firebase web config in the client build. These `VITE_` settings are public browser configuration; do not use a Firebase service account private key here. The app still builds without Firebase config, but online sign-in and cloud rooms remain unavailable until it is configured.
