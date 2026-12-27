@@ -1178,8 +1178,8 @@ export interface FirstPersonRig {
 export function createFirstPersonToolRig(): FirstPersonRig {
   const root = new THREE.Group();
   const holder = new THREE.Group();
-  holder.position.set(0.31, -0.25, -0.56);
-  holder.scale.setScalar(0.82);
+  holder.position.set(0.36, -0.31, -0.52);
+  holder.scale.setScalar(0.7);
   root.add(holder);
 
   const toolMount = new THREE.Group();
@@ -1507,8 +1507,8 @@ export function createFirstPersonToolRig(): FirstPersonRig {
     }
 
     // Smooth inertial sway + walk bob + equip draw + action offset (kept cleanly above HUD dock)
-    holder.position.x = THREE.MathUtils.lerp(holder.position.x, 0.24 + bobX + actX + swayX * 0.07, 0.22);
-    holder.position.y = THREE.MathUtils.lerp(holder.position.y, -0.19 + bobY + actY + drawDip + swayY * 0.07, 0.22);
+    holder.position.x = THREE.MathUtils.lerp(holder.position.x, 0.3 + bobX + actX + swayX * 0.07, 0.22);
+    holder.position.y = THREE.MathUtils.lerp(holder.position.y, -0.25 + bobY + actY + drawDip + swayY * 0.07, 0.22);
     holder.position.z = THREE.MathUtils.lerp(holder.position.z, -0.45 + actZ, 0.25);
 
     toolMount.rotation.x = THREE.MathUtils.lerp(toolMount.rotation.x, actRotX + (1 - drawEase) * -0.55, 0.22);
