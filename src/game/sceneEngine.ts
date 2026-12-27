@@ -210,6 +210,7 @@ export class RestoreItSceneEngine {
   private camCurrentLook = new THREE.Vector3(0, -0.5, 0);
   private cameraShake = 0;
   private pointerLocked = false;
+  private ignoreNextLockedMove = false;
   private draggingOrbit = false;
   private lastPointerX = 0;
   private lastPointerY = 0;
@@ -570,6 +571,11 @@ export class RestoreItSceneEngine {
       this.pointerLocked = document.pointerLockElement === this.renderer.domElement;
       if (this.pointerLocked) {
         this.pointerNdc.set(0, 0);
+        // Some browsers report the cursor's pre-lock screen displacement as the first
+        // relative move. Ignore it so the first click never whips the camera away.
+        this.ignoreNextLockedMove = true;
+      } else {
+        this.ignoreNextLockedMove = false;
       }
       this.pushHud(true);
     };
@@ -2446,6 +2452,10 @@ export class RestoreItSceneEngine {
     if (this.pointerLocked) {
       const dx = e.movementX || 0;
       const dy = e.movementY || 0;
+      if (this.ignoreNextLockedMove) {
+        this.ignoreNextLockedMove = false;
+        return;
+      }
       this.camYaw -= dx * 0.0024 * userSens;
       this.camPitch = Math.max(-1.25, Math.min(1.05, this.camPitch - dy * 0.0022 * userSens * ySign));
       this.swayX = THREE.MathUtils.clamp(this.swayX - dx * 0.018, -1, 1);
@@ -2504,7 +2514,13 @@ export class RestoreItSceneEngine {
   public requestFirstPersonLock() {
     if (this.cameraMode !== 'first' || this.phase !== 'playing') return;
     try {
-      this.renderer.domElement.requestPointerLock?.();
+      const request = this.renderer.domElement.requestPointerLock?.();
+      if (request && typeof request.catch === 'function') {
+        void request.catch(() => {
+          this.pointerLocked = false;
+          this.pushHud(true);
+        });
+      }
     } catch {
       // gracefully ignore in restricted iframes
     }

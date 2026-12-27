@@ -262,7 +262,7 @@ export function HudOverlay({
                   className="px-2.5 py-0.5 rounded text-[10px] text-rose-200 border border-rose-500/50 whitespace-nowrap shadow-lg"
                   style={{ backgroundColor: 'rgba(11, 22, 34, 0.9)' }}
                 >
-                  Çok uzakta · {TOOLS[hud.activeTool].maxReach.toFixed(1)}m
+                  Menzil dışında · sınır {TOOLS[hud.activeTool].maxReach.toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} m
                 </div>
               ) : activeDirtLabel && activeDirtPct > 4 ? (
                 <div
@@ -286,7 +286,7 @@ export function HudOverlay({
                   style={{ backgroundColor: 'rgba(11, 22, 34, 0.72)' }}
                 >
                   <Crosshair className="w-3 h-3 text-sky-400" />
-                  Nişan için tıkla
+                  Sol tık: iş yap · sağ tık sürükle: bakış
                 </div>
               )}
             </div>

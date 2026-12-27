@@ -3,6 +3,7 @@ import { GarageModal, type AuthUserLite } from './components/GarageModal';
 import { HudOverlay } from './components/HudOverlay';
 import { MobileControls } from './components/MobileControls';
 import { PauseModal, VictoryModal } from './components/StatusModals';
+import { QuickStartCard } from './components/QuickStartCard';
 import { TitleScreen } from './components/TitleScreen';
 import { ProceduralAudio } from './game/audio';
 import { ACHIEVEMENTS, CHEMICALS, MAP_ORDER, MAPS, MAX_TOOL_LEVEL, PRESTIGE_LEVEL_REQ, TOOLS } from './game/catalog';
@@ -81,8 +82,27 @@ export default function App() {
   const [showChecklist, setShowChecklist] = useState(false);
   const [pumpPanelOpen, setPumpPanelOpen] = useState(false);
   const [recyclePanelOpen, setRecyclePanelOpen] = useState(false);
+  const [showQuickStart, setShowQuickStart] = useState(false);
   const [rewardPopups, setRewardPopups] = useState<RewardPopupEvent[]>([]);
   const popupIdRef = useRef(1);
+
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    try {
+      setShowQuickStart(window.localStorage.getItem('restoreit_quick_start_seen') !== '1');
+    } catch {
+      setShowQuickStart(false);
+    }
+  }, [phase]);
+
+  const dismissQuickStart = useCallback(() => {
+    setShowQuickStart(false);
+    try {
+      window.localStorage.setItem('restoreit_quick_start_seen', '1');
+    } catch {
+      // Keep the guide dismissible when browser storage is unavailable.
+    }
+  }, []);
 
   const pushPopup = useCallback((text: string, tone: RewardPopupEvent['tone'] = 'coin') => {
     const id = popupIdRef.current++;
@@ -1028,6 +1048,7 @@ export default function App() {
 
       {/* Active Gameplay HUD */}
       {phase === 'playing' && hud && (
+        <>
         <HudOverlay
           hud={hud}
           save={save}
@@ -1058,6 +1079,8 @@ export default function App() {
           }}
           onFinishContract={handleFinishContract}
         />
+        {showQuickStart && <QuickStartCard onDismiss={dismissQuickStart} />}
+        </>
       )}
 
       {/* Mobile / Phone Touch Controls (only rendered below md breakpoint) */}

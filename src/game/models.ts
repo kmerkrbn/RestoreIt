@@ -1178,7 +1178,8 @@ export interface FirstPersonRig {
 export function createFirstPersonToolRig(): FirstPersonRig {
   const root = new THREE.Group();
   const holder = new THREE.Group();
-  holder.position.set(0.24, -0.19, -0.45);
+  holder.position.set(0.31, -0.25, -0.56);
+  holder.scale.setScalar(0.82);
   root.add(holder);
 
   const toolMount = new THREE.Group();
