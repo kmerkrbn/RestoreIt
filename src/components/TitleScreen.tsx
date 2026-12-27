@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import { Users, Play } from 'lucide-react';
+import { Users, Play, LogIn, Plus } from 'lucide-react';
+import { MAP_ORDER, MAPS } from '../game/catalog';
 import { sanitizeRoomCode } from '../game/rules';
+import type { MapId } from '../game/types';
 
 interface TitleScreenProps {
   companyName: string;
@@ -8,8 +10,16 @@ interface TitleScreenProps {
   level: number;
   coins: number;
   completedContracts: number;
-  onStartSolo: () => void;
-  onJoinOnline: (roomId: string, playerName: string) => void;
+  unlockedMaps: MapId[];
+  selectedMap: MapId;
+  onSelectMap: (mapId: MapId) => void;
+  firebaseConfigured: boolean;
+  signedInName: string | null;
+  onStartSolo: (mapId: MapId) => void;
+  onJoinOnline: (roomId: string, playerName: string) => Promise<void>;
+  onCreateOnline: (playerName: string, mapId: MapId) => Promise<void>;
+  onGoogleSignIn: () => Promise<void>;
+  onGoogleSignInRedirect: () => Promise<void>;
 }
 
 export function TitleScreen({
@@ -18,16 +28,42 @@ export function TitleScreen({
   level,
   coins,
   completedContracts,
+  unlockedMaps,
+  selectedMap,
+  onSelectMap,
+  firebaseConfigured,
+  signedInName,
   onStartSolo,
   onJoinOnline,
+  onCreateOnline,
+  onGoogleSignIn,
+  onGoogleSignInRedirect,
 }: TitleScreenProps) {
   const [showOnline, setShowOnline] = useState(false);
-  const [roomInput, setRoomInput] = useState('HAVUZ-101');
+  const [roomInput, setRoomInput] = useState('');
   const [nameInput, setNameInput] = useState(initialPlayerName || 'Kaptan');
+  const [onlineAction, setOnlineAction] = useState<'sign-in' | 'join' | 'create' | null>(null);
+  const [onlineError, setOnlineError] = useState<string | null>(null);
+
+  const runOnlineAction = async (kind: 'sign-in' | 'join' | 'create', action: () => Promise<void>) => {
+    setOnlineAction(kind);
+    setOnlineError(null);
+    try {
+      await action();
+    } catch (error) {
+      setOnlineError(error instanceof Error ? error.message : 'Çevrimiçi işlem tamamlanamadı.');
+    } finally {
+      setOnlineAction(null);
+    }
+  };
 
   const handleJoin = (e: React.FormEvent) => {
     e.preventDefault();
-    onJoinOnline(sanitizeRoomCode(roomInput), nameInput.trim() || 'Kaptan');
+    if (!roomInput.trim()) {
+      setOnlineError('Katılmak için oda kodunu yaz.');
+      return;
+    }
+    void runOnlineAction('join', () => onJoinOnline(sanitizeRoomCode(roomInput), nameInput.trim() || 'Kaptan'));
   };
 
   return (
@@ -110,12 +146,35 @@ export function TitleScreen({
           </text>
         </svg>
 
+        <div className="mt-5 max-w-sm rounded-xl border border-slate-400/25 bg-slate-950/75 p-4 shadow-xl backdrop-blur-md">
+          <label htmlFor="title-map" className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-sky-200">
+            Harita seç
+          </label>
+          <select
+            id="title-map"
+            value={selectedMap}
+            onChange={(e) => onSelectMap(e.target.value as MapId)}
+            className="w-full rounded-lg border border-slate-600 bg-slate-900 px-3 py-2.5 text-sm font-medium text-white outline-none focus:border-sky-400"
+          >
+            {MAP_ORDER.map((mapId) => {
+              const map = MAPS[mapId];
+              const locked = level < map.requiredLevel && !unlockedMaps.includes(mapId);
+              return (
+                <option key={mapId} value={mapId} disabled={locked}>
+                  {map.name} · {map.difficulty}{locked ? ` · Sv.${map.requiredLevel} gerekli` : ''}
+                </option>
+              );
+            })}
+          </select>
+          <p className="mt-2 text-[11px] leading-relaxed text-slate-300">{MAPS[selectedMap].subtitle}</p>
+        </div>
+
         {!showOnline ? (
           <div className="flex flex-wrap items-center gap-3 mt-6">
             <button
               type="button"
               data-start="true"
-              onClick={onStartSolo}
+              onClick={() => onStartSolo(selectedMap)}
               className="flex items-center gap-2.5 px-7 py-3.5 rounded-lg bg-sky-500 hover:bg-sky-400 active:bg-sky-600 text-slate-950 font-semibold text-base transition-colors cursor-pointer whitespace-nowrap shadow-lg"
             >
               <Play className="w-5 h-5 fill-current" />
@@ -137,6 +196,35 @@ export function TitleScreen({
             className="mt-5 p-5 rounded-xl border border-slate-600/60 max-w-sm space-y-3"
             style={{ backgroundColor: 'rgba(11, 22, 34, 0.94)' }}
           >
+            <div className="text-sm font-semibold text-white">Arkadaşlarınla aynı haritada oyna</div>
+            <div className="rounded-lg border border-slate-700 bg-slate-950/80 p-3 text-xs text-slate-300">
+              {signedInName
+                ? `Google hesabı bağlı: ${signedInName}`
+                : firebaseConfigured
+                  ? 'Gerçek oda bağlantısı için önce Google hesabınla giriş yap.'
+                  : 'Çevrimiçi oyun kapalı; Firebase ayarları eksik.'}
+            </div>
+            {!signedInName && (
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={!firebaseConfigured || onlineAction !== null}
+                  onClick={() => void runOnlineAction('sign-in', onGoogleSignIn)}
+                  className="flex-1 rounded-lg border border-sky-400/40 bg-sky-400/10 px-3 py-2 text-xs font-semibold text-sky-100 hover:bg-sky-400/20 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <LogIn className="mr-2 inline h-3.5 w-3.5" />
+                  {onlineAction === 'sign-in' ? 'Bağlanıyor…' : 'Google ile giriş yap'}
+                </button>
+                <button
+                  type="button"
+                  disabled={!firebaseConfigured || onlineAction !== null}
+                  onClick={() => void runOnlineAction('sign-in', onGoogleSignInRedirect)}
+                  className="rounded-lg border border-slate-600 px-3 py-2 text-[11px] font-medium text-slate-300 hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Pencere açılmazsa yönlendir
+                </button>
+              </div>
+            )}
             <div>
               <label htmlFor="title-name" className="block text-xs text-slate-300 mb-1">
                 Oyuncu Adı
@@ -151,23 +239,33 @@ export function TitleScreen({
             </div>
             <div>
               <label htmlFor="title-room" className="block text-xs text-slate-300 mb-1">
-                Oda Kodu (2–4 oyuncu ortak temizlik)
+                Arkadaşının oda kodu
               </label>
               <input
                 id="title-room"
                 value={roomInput}
                 onChange={(e) => setRoomInput(e.target.value.toUpperCase())}
                 maxLength={12}
-                placeholder="HAVUZ-101"
+                placeholder="RST-AB12"
                 className="w-full px-3 py-2 rounded-md bg-slate-900 border border-slate-600 text-white font-mono-num text-sm focus:outline-none focus:border-sky-400"
               />
             </div>
             <div className="flex items-center gap-2 pt-1">
               <button
                 type="submit"
-                className="flex-1 py-2.5 px-4 rounded-md bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm cursor-pointer transition-colors"
+                disabled={!signedInName || onlineAction !== null}
+                className="flex-1 py-2.5 px-4 rounded-md bg-sky-500 hover:bg-sky-400 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 font-semibold text-sm cursor-pointer transition-colors disabled:cursor-not-allowed"
               >
-                Odaya Katıl
+                {onlineAction === 'join' ? 'Katılıyor…' : 'Odaya Katıl'}
+              </button>
+              <button
+                type="button"
+                disabled={!signedInName || onlineAction !== null}
+                onClick={() => void runOnlineAction('create', () => onCreateOnline(nameInput.trim() || 'Kaptan', selectedMap))}
+                className="flex-1 py-2.5 px-4 rounded-md bg-emerald-400 hover:bg-emerald-300 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 font-semibold text-sm cursor-pointer transition-colors disabled:cursor-not-allowed"
+              >
+                <Plus className="mr-1 inline h-4 w-4" />
+                {onlineAction === 'create' ? 'Oda açılıyor…' : 'Yeni oda aç'}
               </button>
               <button
                 type="button"
@@ -177,6 +275,11 @@ export function TitleScreen({
                 Geri
               </button>
             </div>
+            {onlineError && (
+              <p role="alert" className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs leading-relaxed text-rose-200">
+                {onlineError}
+              </p>
+            )}
           </form>
         )}
       </div>

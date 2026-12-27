@@ -110,10 +110,11 @@ interface GarageModalProps {
   onPrestige: () => void;
   onSellCollectionItem: (id: string) => void;
   onClaimAchievement: (id: string) => void;
-  onJoinRoom: (roomId: string, playerName: string) => void;
+  onJoinRoom: (roomId: string, playerName: string) => Promise<void>;
   onCreateOnlineRoom: (params: { name: string; mapId: MapId; weather: WeatherId; isPublic: boolean }) => Promise<void>;
   onLeaveOnlineRoom: () => void;
   onGoogleSignIn: () => Promise<void>;
+  onGoogleSignInRedirect: () => Promise<void>;
   onGoogleSignOut: () => Promise<void>;
   onUpdateAppearance: (patch: Partial<PlayerAppearance>) => void;
   onTriggerEmote: () => void;
@@ -180,6 +181,7 @@ export function GarageModal({
   onCreateOnlineRoom,
   onLeaveOnlineRoom,
   onGoogleSignIn,
+  onGoogleSignInRedirect,
   onGoogleSignOut,
   onUpdateAppearance,
   onTriggerEmote,
@@ -220,6 +222,18 @@ export function GarageModal({
     setActiveRooms(rooms);
     setLeaderboard(board);
   }, [authUser]);
+
+  const joinRoomSafely = async (code: string, playerName: string) => {
+    setOnlineBusy(true);
+    setOnlineError(null);
+    try {
+      await onJoinRoom(code, playerName);
+    } catch (error) {
+      setOnlineError(error instanceof Error ? error.message : 'Odaya katılınamadı.');
+    } finally {
+      setOnlineBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (tab === 'online') {
@@ -787,7 +801,7 @@ export function GarageModal({
                         <div className="px-3.5 pb-3.5">
                           <button
                             type="button"
-                            disabled={!unlocked}
+                            disabled={!unlocked || Boolean(onlineRoom)}
                             onClick={() => onSelectMap(mid)}
                             className={`w-full py-2 rounded-md text-xs font-semibold cursor-pointer disabled:cursor-not-allowed ${
                               active
@@ -797,7 +811,7 @@ export function GarageModal({
                                 : 'bg-slate-800 text-slate-500'
                             }`}
                           >
-                            {active ? 'Yeniden Başlat' : unlocked ? 'Sözleşmeyi Aç' : `Seviye ${m.requiredLevel} Gerekli`}
+                            {onlineRoom ? 'Oda haritası sabit' : active ? 'Yeniden Başlat' : unlocked ? 'Sözleşmeyi Aç' : `Seviye ${m.requiredLevel} Gerekli`}
                           </button>
                         </div>
                       </div>
@@ -1271,25 +1285,45 @@ export function GarageModal({
                     Çıkış Yap
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    disabled={onlineBusy}
-                    onClick={async () => {
-                      setOnlineBusy(true);
-                      setOnlineError(null);
-                      try {
-                        await onGoogleSignIn();
-                      } catch {
-                        setOnlineError('Giriş penceresi kapatıldı veya engellendi.');
-                      } finally {
-                        setOnlineBusy(false);
-                      }
-                    }}
-                    className="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <LogIn className="w-3.5 h-3.5" />
-                    {isFirebaseConfigured ? 'Google ile Giriş Yap' : 'Firebase Ayarı Gerekli'}
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={onlineBusy || !isFirebaseConfigured}
+                      onClick={async () => {
+                        setOnlineBusy(true);
+                        setOnlineError(null);
+                        try {
+                          await onGoogleSignIn();
+                        } catch (error) {
+                          setOnlineError(error instanceof Error ? error.message : 'Google ile giriş tamamlanamadı.');
+                        } finally {
+                          setOnlineBusy(false);
+                        }
+                      }}
+                      className="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      <LogIn className="w-3.5 h-3.5" />
+                      {isFirebaseConfigured ? 'Google ile Giriş Yap' : 'Firebase Ayarı Gerekli'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={onlineBusy || !isFirebaseConfigured}
+                      onClick={async () => {
+                        setOnlineBusy(true);
+                        setOnlineError(null);
+                        try {
+                          await onGoogleSignInRedirect();
+                        } catch (error) {
+                          setOnlineError(error instanceof Error ? error.message : 'Google yönlendirmesi açılamadı.');
+                        } finally {
+                          setOnlineBusy(false);
+                        }
+                      }}
+                      className="px-3 py-2 rounded-lg border border-slate-600 text-slate-300 text-xs hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      Pencere açılmazsa yönlendir
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -1405,8 +1439,9 @@ export function GarageModal({
                 </div>
                 <button
                   type="button"
-                  onClick={() => onJoinRoom(sanitizeRoomCode(roomDraft), save.playerName)}
-                  className="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+                  disabled={onlineBusy || !authUser}
+                  onClick={() => void joinRoomSafely(sanitizeRoomCode(roomDraft), save.playerName)}
+                  className="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-semibold cursor-pointer disabled:cursor-not-allowed flex items-center gap-1.5"
                 >
                   <Users className="w-4 h-4" />
                   Odaya Katıl
@@ -1445,8 +1480,9 @@ export function GarageModal({
                             </div>
                             <button
                               type="button"
-                              onClick={() => onJoinRoom(r.roomId, save.playerName)}
-                              className="px-3 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold cursor-pointer"
+                              disabled={onlineBusy}
+                              onClick={() => void joinRoomSafely(r.roomId, save.playerName)}
+                              className="px-3 py-1.5 rounded bg-sky-600 hover:bg-sky-500 disabled:bg-slate-700 text-white text-xs font-semibold cursor-pointer disabled:cursor-not-allowed"
                             >
                               Katıl
                             </button>
@@ -1468,8 +1504,9 @@ export function GarageModal({
                           </div>
                           <button
                             type="button"
-                            onClick={() => onJoinRoom(r.roomId, save.playerName)}
-                            className="px-3 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white text-xs cursor-pointer"
+                            disabled={onlineBusy}
+                            onClick={() => void joinRoomSafely(r.roomId, save.playerName)}
+                            className="px-3 py-1 rounded bg-sky-600 hover:bg-sky-500 disabled:bg-slate-700 text-white text-xs cursor-pointer disabled:cursor-not-allowed"
                           >
                             Katıl
                           </button>

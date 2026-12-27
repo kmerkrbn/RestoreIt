@@ -13,6 +13,7 @@ import {
   getUpgradeCost,
   getXpProgress,
   sanitizeRoomCode,
+  seedFromRoomCode,
   stepWaterSimulation,
 } from './rules';
 
@@ -20,6 +21,14 @@ test('sanitizeRoomCode cleans invalid characters and uppercases', () => {
   assert.equal(sanitizeRoomCode('havuz 42!!'), 'HAVUZ42');
   assert.equal(sanitizeRoomCode(''), 'HAVUZ-101');
   assert.equal(sanitizeRoomCode('abc-999'), 'ABC-999');
+});
+
+test('room codes produce a stable seed for shared multiplayer maps', () => {
+  assert.equal(seedFromRoomCode('RST-AB12'), seedFromRoomCode('RST-AB12'));
+  assert.notEqual(seedFromRoomCode('RST-AB12'), seedFromRoomCode('RST-CD34'));
+  const a = createInitialPoolSnapshot('RST-AB12', 'backyard', seedFromRoomCode('RST-AB12'));
+  const b = createInitialPoolSnapshot('RST-AB12', 'backyard', seedFromRoomCode('RST-AB12'));
+  assert.deepEqual(a.debris.map((item) => [item.x, item.z]), b.debris.map((item) => [item.x, item.z]));
 });
 
 test('createInitialPoolSnapshot builds deterministic dirty pool state', () => {

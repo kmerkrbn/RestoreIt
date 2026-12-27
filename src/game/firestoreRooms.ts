@@ -230,6 +230,9 @@ export class FirestoreRoomClient {
   private seenEvents = new Set<string>();
   private lastMoveSent = 0;
   private lastProgressSent = 0;
+  private cleanFlushTimer: number | null = null;
+  private pendingFloorCells = new Map<number, { idx: number; val: number; foam?: number }>();
+  private pendingWallCells = new Map<number, { idx: number; val: number; foam?: number }>();
   private cb: RoomSessionCallbacks;
 
   constructor(cb: RoomSessionCallbacks) {
@@ -330,19 +333,20 @@ export class FirestoreRoomClient {
     const eventsQ = query(
       collection(db, 'rooms', roomId, 'events'),
       orderBy('createdAt', 'desc'),
-      limit(40),
+      limit(2000),
     );
+    let loadingExistingEvents = true;
     this.unsubs.push(
       onSnapshot(
         eventsQ,
         (snap) => {
-          for (const change of snap.docChanges()) {
-            if (change.type !== 'added') continue;
+          const changes = snap.docChanges().filter((change) => change.type === 'added').reverse();
+          for (const change of changes) {
             const id = change.doc.id;
             if (this.seenEvents.has(id)) continue;
             this.seenEvents.add(id);
             const ev = change.doc.data();
-            if (ev.actorUid === user.uid) continue;
+            if (ev.actorUid === user.uid && !loadingExistingEvents) continue;
             this.cb.onEvent({
               id,
               actorUid: String(ev.actorUid || ''),
@@ -353,6 +357,7 @@ export class FirestoreRoomClient {
               val: typeof ev.val === 'number' ? ev.val : undefined,
             });
           }
+          loadingExistingEvents = false;
         },
         (err) => {
           this.cb.onError(err.message);
@@ -421,6 +426,48 @@ export class FirestoreRoomClient {
     });
   }
 
+  public emitCleanCells(targetId: 'floor' | 'wall', cells: Array<{ idx: number; val: number; foam?: number }>) {
+    if (!this.roomId || !auth.currentUser) return;
+    const pending = targetId === 'floor' ? this.pendingFloorCells : this.pendingWallCells;
+    for (const cell of cells) {
+      if (!Number.isInteger(cell.idx) || !Number.isFinite(cell.val)) continue;
+      pending.set(cell.idx, {
+        idx: cell.idx,
+        val: Math.max(0, Math.min(1, cell.val)),
+        ...(typeof cell.foam === 'number' ? { foam: Math.max(0, Math.min(1, cell.foam)) } : {}),
+      });
+    }
+    if (this.cleanFlushTimer !== null) return;
+    this.cleanFlushTimer = window.setTimeout(() => this.flushCleanCells(), 350);
+  }
+
+  private flushCleanCells() {
+    this.cleanFlushTimer = null;
+    const roomId = this.roomId;
+    const user = auth.currentUser;
+    if (!roomId || !user) {
+      this.pendingFloorCells.clear();
+      this.pendingWallCells.clear();
+      return;
+    }
+    for (const [targetId, pending] of [
+      ['floor', this.pendingFloorCells],
+      ['wall', this.pendingWallCells],
+    ] as const) {
+      const cells = Array.from(pending.values());
+      pending.clear();
+      const prefix = targetId === 'floor' ? 'f' : 'w';
+      for (let start = 0; start < cells.length; start += 5) {
+        const packed = cells.slice(start, start + 5).map((cell) => {
+          const val = Math.round(cell.val * 100).toString(36);
+          const foam = typeof cell.foam === 'number' ? `~${Math.round(cell.foam * 100).toString(36)}` : '';
+          return `${cell.idx.toString(36)}=${val}${foam}`;
+        });
+        this.emitEvent({ kind: 'clean_patch', targetId: `${prefix}:${packed.join(',')}` });
+      }
+    }
+  }
+
   public syncRoomProgress(progressPct: number, playerCount: number, weather: WeatherId) {
     if (!auth.currentUser || !this.roomId) return;
     const now = performance.now();
@@ -443,6 +490,12 @@ export class FirestoreRoomClient {
     }
     for (const u of this.unsubs) u();
     this.unsubs = [];
+    if (this.cleanFlushTimer !== null) {
+      window.clearTimeout(this.cleanFlushTimer);
+      this.cleanFlushTimer = null;
+    }
+    this.pendingFloorCells.clear();
+    this.pendingWallCells.clear();
     this.roomId = null;
     this.seenEvents.clear();
   }

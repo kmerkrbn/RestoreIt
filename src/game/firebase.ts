@@ -3,6 +3,7 @@ import {
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
+  signInWithRedirect,
   signInWithPopup,
   signOut,
   type User,
@@ -96,12 +97,28 @@ export function subscribeAuth(cb: (user: User | null) => void): () => void {
   return onAuthStateChanged(auth, cb);
 }
 
-export async function signInWithGoogle(): Promise<User> {
+export async function signInWithGoogle(): Promise<User | null> {
   if (!isFirebaseConfigured) {
     throw new Error('Firebase yapılandırılmamış. Vercel projesine VITE_FIREBASE_* ayarlarını ekleyin.');
   }
-  const res = await signInWithPopup(auth, googleProvider);
-  return res.user;
+  try {
+    const res = await signInWithPopup(auth, googleProvider);
+    return res.user;
+  } catch (error) {
+    const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+    if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+    throw error;
+  }
+}
+
+export async function signInWithGoogleRedirect(): Promise<void> {
+  if (!isFirebaseConfigured) {
+    throw new Error('Firebase yapılandırılmamış. Vercel projesine VITE_FIREBASE_* ayarlarını ekleyin.');
+  }
+  await signInWithRedirect(auth, googleProvider);
 }
 
 export async function signOutUser(): Promise<void> {

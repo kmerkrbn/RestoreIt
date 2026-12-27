@@ -168,6 +168,22 @@ export class PoolNetworkClient {
     this.send({ type: 'player:move', ...data });
   }
 
+  public leaveRoom() {
+    this.lastJoin = null;
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.ws) {
+      this.ws.onclose = null;
+      this.ws.close();
+      this.ws = null;
+    }
+    this.connected = false;
+    this.selfId = null;
+    this.cb.onStatus(false, null);
+  }
+
   public dispose() {
     this.disposed = true;
     if (this.reconnectTimer !== null) {

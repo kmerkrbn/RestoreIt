@@ -49,6 +49,16 @@ export function generateRoomCode(rand: () => number = Math.random): string {
   return `HAVUZ-${num}`;
 }
 
+/** Stable seed so every player joining the same cloud room sees the same pool layout. */
+export function seedFromRoomCode(roomId: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < roomId.length; i++) {
+    hash ^= roomId.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
 export function pickDirtType(profile: Record<DirtType, number>, r: number): number {
   let acc = 0;
   for (let i = 0; i < DIRT_TYPES.length; i++) {

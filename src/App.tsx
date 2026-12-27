@@ -7,7 +7,7 @@ import { QuickStartCard } from './components/QuickStartCard';
 import { TitleScreen } from './components/TitleScreen';
 import { ProceduralAudio } from './game/audio';
 import { ACHIEVEMENTS, CHEMICALS, MAP_ORDER, MAPS, MAX_TOOL_LEVEL, PRESTIGE_LEVEL_REQ, TOOLS } from './game/catalog';
-import { signInWithGoogle, signOutUser, subscribeAuth } from './game/firebase';
+import { isFirebaseConfigured, signInWithGoogle, signInWithGoogleRedirect, signOutUser, subscribeAuth } from './game/firebase';
 import {
   createOnlineRoom,
   FirestoreRoomClient,
@@ -19,11 +19,11 @@ import { PoolNetworkClient, submitLeaderboard } from './game/network';
 import {
   calculateLevelFromXp,
   createInitialPoolSnapshot,
-  generateRoomCode,
   getAchievementProgress,
   getRepairCost,
   getUpgradeCost,
   sanitizeRoomCode,
+  seedFromRoomCode,
 } from './game/rules';
 import { RestoreItSceneEngine } from './game/sceneEngine';
 import { loadPlayerSave, persistPlayerSave } from './game/storage';
@@ -48,6 +48,7 @@ import type {
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<RestoreItSceneEngine | null>(null);
+  const startSoloRef = useRef<(mapId: MapId) => void>(() => undefined);
   const networkRef = useRef<PoolNetworkClient | null>(null);
   const firestoreRef = useRef<FirestoreRoomClient | null>(null);
   const prevRemoteIdsRef = useRef<Set<string>>(new Set());
@@ -69,6 +70,9 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     return params.get('autostart') === '1' ? 'playing' : 'title';
   });
+  const [titleMapId, setTitleMapId] = useState<MapId>('backyard');
+  const titleMapRef = useRef<MapId>(titleMapId);
+  titleMapRef.current = titleMapId;
   const phaseRef = useRef<GamePhase>(phase);
   phaseRef.current = phase;
 
@@ -164,6 +168,21 @@ export default function App() {
         if (!eng) return;
         if (evt.kind === 'debris') eng.applyRemoteDebrisCollected(evt.targetId);
         else if (evt.kind === 'lost') eng.applyRemoteLostCollected(evt.targetId);
+        else if (evt.kind === 'clean_patch') {
+          const [surface, packedCells] = evt.targetId.split(':', 2);
+          const cells = (packedCells || '').split(',').flatMap((packed) => {
+            const match = /^([0-9a-z]+)=([0-9a-z]+)(?:~([0-9a-z]+))?$/.exec(packed);
+            if (!match) return [];
+            const idx = Number.parseInt(match[1], 36);
+            const val = Number.parseInt(match[2], 36) / 100;
+            const foam = match[3] ? Number.parseInt(match[3], 36) / 100 : undefined;
+            return Number.isInteger(idx) && idx >= 0 && Number.isFinite(val)
+              ? [{ idx, val, ...(foam === undefined ? {} : { foam }) }]
+              : [];
+          });
+          if (surface === 'f') eng.applyRemoteFloorCells(cells);
+          else if (surface === 'w') eng.applyRemoteWallCells(cells);
+        }
         else if (evt.kind === 'weather') eng.applyWeather(evt.targetId as WeatherId, false);
       },
       onError: (msg) => {
@@ -330,6 +349,12 @@ export default function App() {
               fsClient.emitEvent({ kind: 'debris', targetId: String(payload.id || '') });
             } else if (type === 'lost:collect') {
               fsClient.emitEvent({ kind: 'lost', targetId: String(payload.id || '') });
+            } else if (type === 'clean:floor' || type === 'clean:wall') {
+              const targetId = type === 'clean:floor' ? 'floor' : 'wall';
+              const cells = Array.isArray(payload.cells)
+                ? payload.cells as Array<{ idx: number; val: number; foam?: number }>
+                : [];
+              fsClient.emitCleanCells(targetId, cells);
             } else if (type === 'weather:set') {
               fsClient.emitEvent({ kind: 'weather', targetId: String(payload.weather || 'sunny') });
             }
@@ -374,8 +399,7 @@ export default function App() {
           }
         },
         onRequestStartFromTitle: () => {
-          setPhase('playing');
-          engine.setPhase('playing');
+          startSoloRef.current(titleMapRef.current);
         },
         onRequestQuickRepair: (toolId) => {
           const cur = saveRef.current.tools[toolId];
@@ -436,13 +460,6 @@ export default function App() {
       }
     }, 650);
 
-    if (startPhase === 'playing') {
-      const code = generateRoomCode();
-      setRoomId(code);
-      roomIdRef.current = code;
-      net.joinRoom(code, 'backyard', saveRef.current.playerName);
-    }
-
     return () => {
       fsClient.leave();
       net.dispose();
@@ -462,26 +479,38 @@ export default function App() {
   const recyclePanelOpenRef = useRef<boolean>(recyclePanelOpen);
   recyclePanelOpenRef.current = recyclePanelOpen;
 
-  const startSolo = useCallback(() => {
+  const startSolo = useCallback((mapId: MapId) => {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
+    firestoreRef.current?.leave();
+    networkRef.current?.leaveRoom();
+    setOnlineRoom(null);
+    setRoomId(null);
+    roomIdRef.current = null;
+    const fresh = createInitialPoolSnapshot('SOLO', mapId, Date.now());
+    engineRef.current?.clearStoryContract();
+    activeStoryRef.current = null;
+    engineRef.current?.syncRoomSnapshot(fresh);
     setPhase('playing');
     engineRef.current?.setPhase('playing');
     engineRef.current?.syncStaffRigs();
     window.setTimeout(() => {
       if (engineRef.current) beforeSnapRef.current = engineRef.current.captureCanvasSnapshot();
     }, 450);
-    const code = generateRoomCode();
-    setRoomId(code);
-    roomIdRef.current = code;
-    networkRef.current?.joinRoom(code, 'backyard', saveRef.current.playerName);
+    engineRef.current?.setRoomConnection(null, false);
   }, []);
+  startSoloRef.current = startSolo;
 
   const handleGoogleSignIn = useCallback(async () => {
     const user = await signInWithGoogle();
+    if (!user) return;
     setAuthUser({ uid: user.uid, displayName: user.displayName, email: user.email });
     engineRef.current?.showToast(`Hoş geldin, ${user.displayName || 'Oyuncu'}!`);
+  }, []);
+
+  const handleGoogleSignInRedirect = useCallback(async () => {
+    await signInWithGoogleRedirect();
   }, []);
 
   const handleGoogleSignOut = useCallback(async () => {
@@ -493,23 +522,28 @@ export default function App() {
   }, []);
 
   const handleCreateOnlineRoom = useCallback(
-    async (params: { name: string; mapId: MapId; weather: WeatherId; isPublic: boolean }) => {
+    async (params: { name: string; hostName?: string; mapId: MapId; weather: WeatherId; isPublic: boolean }) => {
+      if (!isFirebaseConfigured || !authUserRef.current || !firestoreRef.current) {
+        throw new Error('Çevrimiçi oda için önce Google hesabınla giriş yap.');
+      }
+      const hostName = params.hostName?.trim() || saveRef.current.playerName;
+      commitSave((prev) => ({ ...prev, playerName: hostName }));
       const created = await createOnlineRoom({
         name: params.name,
         mapId: params.mapId,
         weather: params.weather,
         isPublic: params.isPublic,
-        hostName: saveRef.current.playerName,
+        hostName,
       });
-      const fresh = createInitialPoolSnapshot(created.roomId, created.mapId, Date.now());
+      const fresh = createInitialPoolSnapshot(created.roomId, created.mapId, seedFromRoomCode(created.roomId));
       fresh.weather = created.weather;
       engineRef.current?.syncRoomSnapshot(fresh);
       engineRef.current?.applyWeather(created.weather, false);
       engineRef.current?.clearStoryContract();
       activeStoryRef.current = null;
-      await firestoreRef.current?.join(
+      await firestoreRef.current.join(
         created.roomId,
-        saveRef.current.playerName,
+        hostName,
         saveRef.current.appearance?.shirtColor || '#0ea5e9',
       );
       setOnlineRoom(created);
@@ -521,7 +555,7 @@ export default function App() {
       engineRef.current?.setRoomConnection(created.roomId, true);
       engineRef.current?.showToast(`Oda oluşturuldu: ${created.roomId}`);
     },
-    [],
+    [commitSave],
   );
 
   const handleLeaveOnlineRoom = useCallback(() => {
@@ -531,6 +565,7 @@ export default function App() {
     }
     prevRemoteIdsRef.current.clear();
     firestoreRef.current?.leave();
+    networkRef.current?.leaveRoom();
     setOnlineRoom(null);
     setRoomId(null);
     roomIdRef.current = null;
@@ -540,58 +575,41 @@ export default function App() {
 
   const joinOnlineRoom = useCallback(
     async (code: string, name: string) => {
+      if (!isFirebaseConfigured) {
+        throw new Error('Çevrimiçi oyun için Firebase ayarları eksik.');
+      }
+      const roomClient = firestoreRef.current;
+      if (!authUserRef.current || !roomClient) {
+        throw new Error('Önce Google hesabınla giriş yap.');
+      }
       const cleanCode = sanitizeRoomCode(code);
       const displayName = name || saveRef.current.playerName;
       commitSave((prev) => ({ ...prev, playerName: displayName }));
-      setRoomId(cleanCode);
-      roomIdRef.current = cleanCode;
+      const room = await getOnlineRoom(cleanCode);
+      if (!room) {
+        throw new Error(`“${cleanCode}” koduyla açık oda bulunamadı. Kodu kontrol et veya yeni oda aç.`);
+      }
+      if (room.status !== 'open') throw new Error('Bu oda artık açık değil.');
+      const fresh = createInitialPoolSnapshot(room.roomId, room.mapId, seedFromRoomCode(room.roomId));
+      fresh.weather = room.weather;
+      roomClient.leave();
+      engineRef.current?.syncRoomSnapshot(fresh);
+      engineRef.current?.applyWeather(room.weather, false);
+      engineRef.current?.clearStoryContract();
+      activeStoryRef.current = null;
+      await roomClient.join(
+        room.roomId,
+        displayName,
+        saveRef.current.appearance?.shirtColor || '#0ea5e9',
+      );
+      setOnlineRoom(room);
+      setRoomId(room.roomId);
+      roomIdRef.current = room.roomId;
       setModalTab(null);
       setPhase('playing');
       engineRef.current?.setPhase('playing');
-
-      if (authUserRef.current && firestoreRef.current) {
-        try {
-          const room = await getOnlineRoom(cleanCode);
-          if (room) {
-            const fresh = createInitialPoolSnapshot(room.roomId, room.mapId, Date.now());
-            fresh.weather = room.weather;
-            engineRef.current?.syncRoomSnapshot(fresh);
-            engineRef.current?.applyWeather(room.weather, false);
-            await firestoreRef.current.join(
-              room.roomId,
-              displayName,
-              saveRef.current.appearance?.shirtColor || '#0ea5e9',
-            );
-            setOnlineRoom(room);
-            engineRef.current?.setRoomConnection(room.roomId, true);
-            engineRef.current?.showToast(`Odaya katıldın: ${room.name}`);
-            return;
-          }
-          // If room doesn't exist yet in Firestore, create it smoothly
-          const created = await createOnlineRoom({
-            roomId: cleanCode,
-            name: `${displayName} Odası`,
-            mapId: engineRef.current?.getPoolSnapshot().mapId ?? 'backyard',
-            weather: engineRef.current?.getPoolSnapshot().weather ?? 'sunny',
-            isPublic: true,
-            hostName: displayName,
-          });
-          await firestoreRef.current.join(
-            created.roomId,
-            displayName,
-            saveRef.current.appearance?.shirtColor || '#0ea5e9',
-          );
-          setOnlineRoom(created);
-          engineRef.current?.setRoomConnection(created.roomId, true);
-          engineRef.current?.showToast(`Yeni oda açıldı: ${created.roomId}`);
-          return;
-        } catch {
-          engineRef.current?.showToast('Bulut odasına bağlanılamadı, yerel moda geçildi.');
-        }
-      }
-
-      const mapId = engineRef.current?.getPoolSnapshot().mapId ?? 'backyard';
-      networkRef.current?.joinRoom(cleanCode, mapId, displayName);
+      engineRef.current?.setRoomConnection(room.roomId, true);
+      engineRef.current?.showToast(`Odaya katıldın: ${room.name}`);
     },
     [commitSave],
   );
@@ -1018,6 +1036,12 @@ export default function App() {
   }, [handleSelectMap]);
 
   const handleReturnTitle = useCallback(() => {
+    firestoreRef.current?.leave();
+    networkRef.current?.leaveRoom();
+    setOnlineRoom(null);
+    setRoomId(null);
+    roomIdRef.current = null;
+    engineRef.current?.setRoomConnection(null, false);
     setModalTab(null);
     setSummary(null);
     setPhase('title');
@@ -1041,8 +1065,24 @@ export default function App() {
           level={save.level}
           coins={save.coins}
           completedContracts={save.completedContracts}
+          unlockedMaps={save.unlockedMaps}
+          selectedMap={titleMapId}
+          onSelectMap={setTitleMapId}
+          firebaseConfigured={isFirebaseConfigured}
+          signedInName={authUser ? authUser.displayName || authUser.email || save.playerName : null}
           onStartSolo={startSolo}
           onJoinOnline={joinOnlineRoom}
+          onCreateOnline={(playerName, mapId) =>
+            handleCreateOnlineRoom({
+              name: `${playerName} Odası`,
+              hostName: playerName,
+              mapId,
+              weather: 'sunny',
+              isPublic: true,
+            })
+          }
+          onGoogleSignIn={handleGoogleSignIn}
+          onGoogleSignInRedirect={handleGoogleSignInRedirect}
         />
       )}
 
@@ -1132,6 +1172,7 @@ export default function App() {
           onCreateOnlineRoom={handleCreateOnlineRoom}
           onLeaveOnlineRoom={handleLeaveOnlineRoom}
           onGoogleSignIn={handleGoogleSignIn}
+          onGoogleSignInRedirect={handleGoogleSignInRedirect}
           onGoogleSignOut={handleGoogleSignOut}
           onUpdateAppearance={handleUpdateAppearance}
           onTriggerEmote={handleTriggerEmote}
