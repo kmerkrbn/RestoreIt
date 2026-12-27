@@ -41,6 +41,7 @@ import {
 } from './models';
 import {
   applySurfaceCleanDelta,
+  computeCleanPower,
   computeCleanStats,
   getUpgradeCost,
   isPlasticDebris,
@@ -117,6 +118,16 @@ interface RippleSlot {
   age: number;
   maxAge: number;
   active: boolean;
+}
+
+interface WashableAssetTarget {
+  id: string;
+  mesh: THREE.Mesh;
+  material: THREE.MeshStandardMaterial;
+  cleanColor: THREE.Color;
+  grimeColor: THREE.Color;
+  dirtType: DirtType;
+  dirtRemaining: number;
 }
 
 export interface EngineCallbacks {
@@ -308,6 +319,8 @@ export class RestoreItSceneEngine {
 
   // Interactable raycast targets
   private cleanTargets: THREE.Object3D[] = [];
+  private washableAssets = new Map<string, WashableAssetTarget>();
+  private nextWashableAssetId = 1;
   private rewardCoinAccum = 0;
   private rewardXpAccum = 0;
   private rewardCellsAccum = 0;
@@ -669,6 +682,8 @@ export class RestoreItSceneEngine {
     this.clearGroup(this.decorGroup);
     this.clearGroup(this.fountainGroup);
     this.cleanTargets = [];
+    this.washableAssets.clear();
+    this.nextWashableAssetId = 1;
     this.poolWallMeshes = [];
     this.poolWallDirtMeshes = [];
     this.deckMeshes = [];
@@ -1457,6 +1472,7 @@ export class RestoreItSceneEngine {
       const suv = createWashableCarModel();
       suv.position.set(0, 0.02, 0);
       this.worldGroup.add(suv);
+      this.registerWashableAssets(suv, 'mud');
 
       // Open steel wash-bay canopy gantry overhead
       const gantryMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.6 });
@@ -1485,6 +1501,7 @@ export class RestoreItSceneEngine {
       const camper = createWashableCamperModel();
       camper.position.set(0, 0.02, -0.6);
       this.worldGroup.add(camper);
+      this.registerWashableAssets(camper, 'mud');
 
       // Pine grove surrounding campsite
       [[-halfW - 4.8, -5], [-halfW - 5.5, 3], [halfW + 5.8, -4], [halfW + 5.2, 5], [-4.5, -halfL - 5], [5, -halfL - 4.5]].forEach(([tx, tz]) => {
@@ -1507,6 +1524,7 @@ export class RestoreItSceneEngine {
       // === STONE HOUSE FACADE & COURTYARD RESTORATION ===
       const house = new THREE.Group();
       const body = new THREE.Mesh(new THREE.BoxGeometry(20, 7.6, 7.2), villaMat);
+      body.userData.washableAsset = true;
       body.position.set(0, 3.8, 0);
       body.castShadow = true;
       body.receiveShadow = true;
@@ -1524,6 +1542,7 @@ export class RestoreItSceneEngine {
       house.add(door);
       house.position.set(0, 0, -(halfL + 4.4));
       this.worldGroup.add(house);
+      this.registerWashableAssets(house, 'algae');
 
       [-halfW - 4.8, halfW + 4.8].forEach((tx) => {
         const tree = createMediterraneanTree(1.12, 'olive');
@@ -1631,6 +1650,32 @@ export class RestoreItSceneEngine {
         this.worldGroup.add(lamp);
       });
     }
+  }
+
+  private registerWashableAssets(root: THREE.Object3D, dirtType: DirtType) {
+    const grimeColors: Partial<Record<DirtType, number>> = {
+      mud: 0x5b4636,
+      algae: 0x526144,
+      lime: 0x8a8876,
+      rust: 0x75412d,
+      oil: 0x272d32,
+      stain: 0x62544a,
+    };
+    root.traverse((object) => {
+      if (!(object instanceof THREE.Mesh) || !object.userData.washableAsset) return;
+      if (Array.isArray(object.material) || !(object.material instanceof THREE.MeshStandardMaterial)) return;
+      const material = object.material.clone();
+      object.material = material;
+      const cleanColor = material.color.clone();
+      const grimeColor = new THREE.Color(grimeColors[dirtType] ?? 0x5b4636);
+      material.color.copy(cleanColor).lerp(grimeColor, 0.62);
+      const id = `asset-${this.nextWashableAssetId++}`;
+      const target: WashableAssetTarget = { id, mesh: object, material, cleanColor, grimeColor, dirtType, dirtRemaining: 1 };
+      object.userData.surface = 'asset';
+      object.userData.assetTargetId = id;
+      this.washableAssets.set(id, target);
+      this.cleanTargets.push(object);
+    });
   }
 
   private rebuildRestorationDecor(rest: RestorationState, halfW: number, halfL: number) {
@@ -2191,7 +2236,20 @@ export class RestoreItSceneEngine {
   }
 
   public getPoolStats(): CleanStats {
-    return computeCleanStats(this.pool);
+    const base = computeCleanStats(this.pool);
+    if (MAPS[this.pool.mapId].jobKind === 'pool') return base;
+    const targets = Array.from(this.washableAssets.values());
+    const assetPct = targets.length
+      ? Math.round((1 - targets.reduce((sum, target) => sum + target.dirtRemaining, 0) / targets.length) * 100)
+      : 100;
+    const overallPct = Math.round(base.overallPct * 0.8 + assetPct * 0.2);
+    return {
+      ...base,
+      assetPct,
+      overallPct,
+      stars: overallPct >= 96 ? 3 : overallPct >= 90 ? 2 : overallPct >= 82 ? 1 : 0,
+      readyToFinish: base.readyToFinish && assetPct >= 90,
+    };
   }
 
   public getPoolSnapshot(): RoomPoolSnapshot {
@@ -2667,7 +2725,11 @@ export class RestoreItSceneEngine {
       this.aimOutOfRange = true;
     }
 
-    if (hit.uv) {
+    if (hit.object.userData.surface === 'asset') {
+      const target = this.washableAssets.get(String(hit.object.userData.assetTargetId || ''));
+      this.aimDirtAmount = target?.dirtRemaining ?? 0;
+      this.aimDirtType = target && target.dirtRemaining > 0.04 ? target.dirtType : null;
+    } else if (hit.uv) {
       if (hit.object.userData.surface === 'floor') {
         const gx = Math.min(this.pool.gridW - 1, Math.max(0, Math.round(hit.uv.x * (this.pool.gridW - 1))));
         const gy = Math.min(this.pool.gridH - 1, Math.max(0, Math.round((1 - hit.uv.y) * (this.pool.gridH - 1))));
@@ -2783,7 +2845,25 @@ export class RestoreItSceneEngine {
     let cleanedDelta = 0;
     const surface = hit.object.userData.surface;
 
-    if (surface === 'floor' && hit.uv) {
+    if (surface === 'asset') {
+      const target = this.washableAssets.get(String(hit.object.userData.assetTargetId || ''));
+      if (target && target.dirtRemaining > 0) {
+        const power = computeCleanPower({
+          toolId: this.activeTool,
+          toolLevel: toolState.level,
+          durability: toolState.durability,
+          dirtType: target.dirtType,
+          chemicalId: this.activeChemical,
+          hasChemicalStock: hasChem,
+          foamLevel: isFoam ? 0.55 : 0,
+          prestige: save.prestige,
+        });
+        const before = target.dirtRemaining;
+        target.dirtRemaining = Math.max(0, before - amount * power * 0.72);
+        cleanedDelta = before - target.dirtRemaining;
+        target.material.color.copy(target.cleanColor).lerp(target.grimeColor, target.dirtRemaining);
+      }
+    } else if (surface === 'floor' && hit.uv) {
       const cx = hit.uv.x * (this.pool.gridW - 1);
       const cy = (1 - hit.uv.y) * (this.pool.gridH - 1);
       const res = applySurfaceCleanDelta(
@@ -2962,7 +3042,7 @@ export class RestoreItSceneEngine {
     const map = MAPS[this.pool.mapId];
     const now = performance.now();
 
-    const stats = computeCleanStats(this.pool);
+    const stats = this.getPoolStats();
     const isPool = map.jobKind === 'pool';
     if (isPool && (this.pool.water.draining || this.pool.water.filling || Math.random() < dt * 2)) {
       this.pool.water = stepWaterSimulation(this.pool.water, stats.surfacePct, stats.debrisPct, dt);
@@ -3149,7 +3229,7 @@ export class RestoreItSceneEngine {
     this.lastHudPush = now;
 
     const map = MAPS[this.pool.mapId];
-    const stats = computeCleanStats(this.pool);
+    const stats = this.getPoolStats();
     const nearPump =
       map.jobKind === 'pool' &&
       Math.hypot(this.playerPos.x - this.pumpWorldPos.x, this.playerPos.z - this.pumpWorldPos.z) < 3.8;

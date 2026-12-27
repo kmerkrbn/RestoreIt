@@ -622,5 +622,7 @@ export function createDefaultSave(): PlayerSave {
     mouseSensitivity: 1.0,
     invertY: false,
     appearance: { ...DEFAULT_APPEARANCE },
+    workshopCompletedProjects: [],
+    workshopBestScore: 0,
   };
 }

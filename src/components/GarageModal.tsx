@@ -74,6 +74,8 @@ import type {
   WaterState,
   WeatherId,
 } from '../game/types';
+import { TechWorkshopPanel } from './TechWorkshopPanel';
+import type { WorkshopProjectId } from '../game/workshop';
 
 export interface AuthUserLite {
   uid: string;
@@ -118,6 +120,7 @@ interface GarageModalProps {
   onGoogleSignOut: () => Promise<void>;
   onUpdateAppearance: (patch: Partial<PlayerAppearance>) => void;
   onTriggerEmote: () => void;
+  onWorkshopComplete: (projectId: WorkshopProjectId, score: number) => void;
 }
 
 const TABS: Array<{ id: ModalTab; label: string }> = [
@@ -130,6 +133,7 @@ const TABS: Array<{ id: ModalTab; label: string }> = [
   { id: 'achievements', label: 'Başarımlar' },
   { id: 'company', label: 'Şirket' },
   { id: 'collection', label: 'Koleksiyon' },
+  { id: 'workshop', label: 'PC Atölyesi' },
   { id: 'online', label: 'Çevrimiçi' },
 ];
 
@@ -185,6 +189,7 @@ export function GarageModal({
   onGoogleSignOut,
   onUpdateAppearance,
   onTriggerEmote,
+  onWorkshopComplete,
 }: GarageModalProps) {
   const [companyDraft, setCompanyDraft] = useState(save.companyName);
   const [logoDraft, setLogoDraft] = useState<CompanyLogoId>(save.companyLogo ?? 'droplet');
@@ -1249,6 +1254,10 @@ export function GarageModal({
                 </div>
               )}
             </div>
+          )}
+
+          {tab === 'workshop' && (
+            <TechWorkshopPanel save={save} onComplete={onWorkshopComplete} />
           )}
 
           {tab === 'online' && (

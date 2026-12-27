@@ -1667,12 +1667,14 @@ export function createWashableCarModel(): THREE.Group {
   const tireMat = new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.92 });
 
   const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.85, 5.4), bodyMat);
+  chassis.userData.washableAsset = true;
   chassis.position.set(0, 1.05, 0);
   chassis.castShadow = true;
   chassis.receiveShadow = true;
   g.add(chassis);
 
   const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.95, 3.0), bodyMat);
+  cabin.userData.washableAsset = true;
   cabin.position.set(0, 1.88, -0.3);
   cabin.castShadow = true;
   cabin.receiveShadow = true;
@@ -1748,6 +1750,7 @@ export function createWashableCamperModel(): THREE.Group {
   const awningMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.78 });
 
   const body = new THREE.Mesh(new THREE.BoxGeometry(2.95, 2.55, 6.8), shellMat);
+  body.userData.washableAsset = true;
   body.position.set(0, 1.85, 0);
   body.castShadow = true;
   body.receiveShadow = true;
@@ -1755,11 +1758,13 @@ export function createWashableCamperModel(): THREE.Group {
 
   // Retro amber accent stripe
   const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.01, 0.42, 6.84), stripeMat);
+  stripe.userData.washableAsset = true;
   stripe.position.set(0, 1.38, 0);
   g.add(stripe);
 
   // Front cab nose & windshield
   const nose = new THREE.Mesh(new THREE.BoxGeometry(2.86, 1.1, 1.4), shellMat);
+  nose.userData.washableAsset = true;
   nose.position.set(0, 1.25, 3.8);
   nose.castShadow = true;
   g.add(nose);

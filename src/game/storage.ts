@@ -23,6 +23,8 @@ export function loadPlayerSave(): PlayerSave {
       album: Array.isArray(parsed.album) ? parsed.album : [],
       companyLogo: parsed.companyLogo ?? base.companyLogo,
       appearance: { ...base.appearance!, ...(parsed.appearance ?? {}) },
+      workshopCompletedProjects: Array.isArray(parsed.workshopCompletedProjects) ? parsed.workshopCompletedProjects : [],
+      workshopBestScore: typeof parsed.workshopBestScore === 'number' ? parsed.workshopBestScore : 0,
     };
   } catch {
     return createDefaultSave();

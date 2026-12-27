@@ -17,6 +17,7 @@ import {
   Recycle,
   Clock,
   Wind,
+  Cpu,
 } from 'lucide-react';
 import {
   CHEMICALS,
@@ -115,6 +116,12 @@ export function HudOverlay({
   const mechOk = !isPool || (hud.water.filterHealth >= 85 && hud.water.pumpHealth >= 85);
   const debrisOk = stats.debrisPct >= 90;
   const surfaceOk = stats.surfacePct >= 92;
+  const assetCleanPct = stats.assetPct ?? 100;
+  const assetTaskLabel = hud.jobKind === 'car'
+    ? 'Aracın kaporta ve kabini'
+    : hud.jobKind === 'camper'
+      ? 'Karavanın dış yüzeyi'
+      : 'Villa cephesi';
 
   const tasks = [
     {
@@ -148,7 +155,15 @@ export function HudOverlay({
             done: mechOk,
           },
         ]
-      : []),
+      : [
+          {
+            id: 'asset',
+            label: assetTaskLabel,
+            detail: `%${assetCleanPct}`,
+            pct: assetCleanPct,
+            done: assetCleanPct >= 90,
+          },
+        ]),
   ];
 
   // Minimal cinematic mode (toggled with H)
@@ -475,6 +490,22 @@ export function HudOverlay({
             {(hud.canAffordUpgrade || unclaimedAchievements > 0) && (
               <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
             )}
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onOpenModal('workshop');
+            }}
+            aria-label="PC ve Sunucu Atölyesi"
+            title="PC & Sunucu Atölyesi"
+            className="relative h-9 px-2.5 rounded-lg border border-cyan-500/35 flex items-center gap-1.5 text-xs text-cyan-100 hover:text-white hover:border-cyan-300 transition-colors cursor-pointer"
+            style={{ backgroundColor: 'rgba(8, 30, 42, 0.9)' }}
+          >
+            <Cpu className="w-3.5 h-3.5 text-cyan-300" />
+            <span className="hidden sm:inline">Atölye</span>
           </button>
 
           <button

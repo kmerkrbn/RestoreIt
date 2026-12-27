@@ -44,6 +44,7 @@ import type {
   ToolId,
   WeatherId,
 } from './game/types';
+import type { WorkshopProjectId } from './game/workshop';
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -124,6 +125,27 @@ export default function App() {
       return next;
     });
   }, []);
+
+  const handleWorkshopComplete = useCallback((projectId: WorkshopProjectId, score: number) => {
+    const alreadyCompleted = (saveRef.current.workshopCompletedProjects ?? []).includes(projectId);
+    const rewardCoins = alreadyCompleted ? 0 : Math.round(160 + score * 1.8);
+    const rewardXp = alreadyCompleted ? 0 : 140 + Math.round(score * 1.2);
+    commitSave((prev) => {
+      const completed = prev.workshopCompletedProjects ?? [];
+      const isNewProject = !completed.includes(projectId);
+      const nextXp = prev.xp + (isNewProject ? rewardXp : 0);
+      return {
+        ...prev,
+        workshopCompletedProjects: isNewProject ? [...completed, projectId] : completed,
+        workshopBestScore: Math.max(prev.workshopBestScore ?? 0, score),
+        coins: prev.coins + (isNewProject ? rewardCoins : 0),
+        xp: nextXp,
+        level: Math.max(prev.level, calculateLevelFromXp(nextXp)),
+      };
+    });
+    if (alreadyCompleted) pushPopup(`Atölye puanı: ${score}`, 'info');
+    else pushPopup(`+${rewardCoins} Coin · +${rewardXp} XP`, 'xp');
+  }, [commitSave, pushPopup]);
 
   // Subscribe to Firebase Auth changes
   useEffect(() => {
@@ -1176,6 +1198,7 @@ export default function App() {
           onGoogleSignOut={handleGoogleSignOut}
           onUpdateAppearance={handleUpdateAppearance}
           onTriggerEmote={handleTriggerEmote}
+          onWorkshopComplete={handleWorkshopComplete}
         />
       )}
 

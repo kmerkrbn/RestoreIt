@@ -38,6 +38,7 @@ export type ModalTab =
   | 'achievements'
   | 'company'
   | 'collection'
+  | 'workshop'
   | 'online';
 
 export interface PlayerAppearance {
@@ -239,6 +240,8 @@ export interface PlayerSave {
   mouseSensitivity?: number;
   invertY?: boolean;
   appearance?: PlayerAppearance;
+  workshopCompletedProjects: string[];
+  workshopBestScore: number;
 }
 
 export interface RemotePlayer {
@@ -291,6 +294,7 @@ export interface CleanStats {
   lostFound: number;
   lostTotal: number;
   waterQualityPct: number;
+  assetPct?: number;
   overallPct: number;
   readyToFinish: boolean;
   stars: number;
