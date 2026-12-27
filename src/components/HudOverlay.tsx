@@ -286,7 +286,7 @@ export function HudOverlay({
                   style={{ backgroundColor: 'rgba(11, 22, 34, 0.72)' }}
                 >
                   <Crosshair className="w-3 h-3 text-sky-400" />
-                  Sol tık: iş yap · sağ tık sürükle: bakış
+                  Sol tık: iş yap · E: yakındakini al · sağ tık sürükle: bakış
                 </div>
               )}
             </div>
@@ -768,7 +768,7 @@ export function HudOverlay({
           className="hidden md:block px-3 py-0.5 rounded border border-slate-600/35 text-[10px] text-slate-200/95 tracking-wide"
           style={{ backgroundColor: 'rgba(11, 22, 34, 0.72)' }}
         >
-          [B] Garaj · [C] Karakter · [J] Sözleşme · [T] Araçlar · [F] Görev · [G] Selam · [H] Arayüz · [E] İstasyon
+          [B] Garaj · [C] Karakter · [J] Sözleşme · [T] Araçlar · [F] Görev · [G] Selam · [H] Arayüz · [E] Etkileşim
         </div>
       </div>
     </div>

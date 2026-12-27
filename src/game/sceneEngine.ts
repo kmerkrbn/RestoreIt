@@ -2397,21 +2397,24 @@ export class RestoreItSceneEngine {
       this.cb.onRequestToggleRecyclePanel?.();
       return;
     }
-    // Single-item discrete pickup on E within strict reach
+    // E picks the closest eligible item so crowded spots behave predictably.
+    let nearest: { id: string; kind: 'lost' | 'debris'; distance: number } | null = null;
     for (const li of this.pool.lostItems) {
       if (li.found) continue;
-      if (Math.hypot(this.playerPos.x - li.x, this.playerPos.z - li.z) <= 2.8) {
-        this.collectLostItem(li.id);
-        return;
+      const distance = Math.hypot(this.playerPos.x - li.x, this.playerPos.z - li.z);
+      if (distance <= 2.8 && (!nearest || distance < nearest.distance)) {
+        nearest = { id: li.id, kind: 'lost', distance };
       }
     }
     for (const d of this.pool.debris) {
       if (d.collected) continue;
-      if (Math.hypot(this.playerPos.x - d.x, this.playerPos.z - d.z) <= 2.6) {
-        this.collectDebris(d.id);
-        return;
+      const distance = Math.hypot(this.playerPos.x - d.x, this.playerPos.z - d.z);
+      if (distance <= 2.6 && (!nearest || distance < nearest.distance)) {
+        nearest = { id: d.id, kind: 'debris', distance };
       }
     }
+    if (nearest?.kind === 'lost') this.collectLostItem(nearest.id);
+    else if (nearest) this.collectDebris(nearest.id);
   }
 
   private updatePointerNdc(e: PointerEvent) {

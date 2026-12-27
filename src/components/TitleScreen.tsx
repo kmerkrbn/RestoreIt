@@ -183,7 +183,7 @@ export function TitleScreen({
 
       {/* Flat borderless bottom control hint line */}
       <div className="px-8 pb-6 md:px-14 md:pb-8 text-xs text-slate-200/90 tracking-wide">
-        WASD Hareket · Shift Koş · Sol Tık Temizle/Al · 1–8 Ekipman · B Garaj · C Karakter · T Araçlar · F Görev · E Pompa · V Bakış · Esc Duraklat
+        WASD Hareket · Shift Koş · Sol Tık Temizle/Al · 1–8 Ekipman · B Garaj · C Karakter · T Araçlar · F Görev · E Etkileşim · V Bakış · Esc Duraklat
       </div>
     </div>
   );
